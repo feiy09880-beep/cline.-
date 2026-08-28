@@ -1,39 +1,42 @@
-进口 HTTP"http"导入http；从……起'http';
-进口 HTTPS从……起'https';
-进口 { URL } 从……起'url';
+import http from 'http';
+import https from 'https';
+import { URL } from 'url';
 
-Constdefault_UPSTREAM_BASE_URL='https://api.cline.bot/api/v1';
-Const港口=过程.env.港口||3000;
+const DEFAULT_UPSTREAM_BASE_URL = 'https://api.cline.bot/api/v1';
+const PORT = process.env.PORT || 8080;
 
-Const路由=新的地图([
-  ['/聊天/完成', { 方法: 'POST', 上游路径: '聊天/完成' }],
-  ['/models', { 方法: 'GET', 上游路径: 'models' }],
+const ROUTES = new Map([
+  ['/v1/chat/completions', { method: 'POST', upstreamPath: 'chat/completions' }],
+  ['/chat/completions', { method: 'POST', upstreamPath: 'chat/completions' }],
+  ['/v1/models', { method: 'GET', upstreamPath: 'models' }],
+  ['/models', { method: 'GET', upstreamPath: 'models' }],
 ]);
 
-功能getCorsHeaders() {
-  返回 {
-    '访问控制允许来源': '*',
-    '访问控制允许方法': '获取、POST、选项',
-    '访问控制允许标题': '授权，内容类型，接受',
-    '内容类型': 'application/json；charset=utf-8',
+function getCorsHeaders() {
+  return {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept',
+    'Content-Type': 'application/json; charset=utf-8',
   };
 }
 
-功能normalizePath(路径名) {
-  如果 (路径名==='/') 返回 路径名;
-  返回 路径名.取代(/\/+$/, '');
+function normalizePath(pathname) {
+  if (pathname === '/') return pathname;
+  return pathname.replace(/\/+$/, '');
 }
 
-功能proxyRequest(req, res) {
-  ConstcorsHeaders=getCorsHeaders();
-  Const路径名=normalizePath(新的URL(req.URL, 'http://${req.页眉.主办}‘).路径名)；
+function proxyRequest(req, res) {
+  const corsHeaders = getCorsHeaders();
+  const hostHeader = req.headers.host || 'localhost';
+  const pathname = normalizePath(new URL(req.url, `http://${hostHeader}`).pathname);
 
-  控制台.日志(`[${新的日期().toISOString()}]${req.方法} ${路径名}`);
+  console.log(`[${new Date().toISOString()}] ${req.method} ${pathname}`);
 
   // 健康检查
-  如果 (路径名==='/健康') {
-    res.WriteHead(200, corsHeaders);
-    res.结束(JSON.使字符串化({ 好的: 正确, 上游: 'ollama-api-v1' }));
+  if (pathname === '/health') {
+    res.writeHead(200, corsHeaders);
+    res.end(JSON.stringify({ ok: true, upstream: 'cline-api-v1' }));
     return;
   }
 
@@ -49,7 +52,7 @@ Const路由=新的地图([
   if (!route) {
     console.log(`[ERROR] 路由未找到: ${pathname}`);
     res.writeHead(404, corsHeaders);
-    res.end(JSON.stringify({ error: '未知路径' }));
+    res.end(JSON.stringify({ error: '未知路径', path: pathname }));
     return;
   }
 
@@ -91,8 +94,6 @@ Const路由=新的地图([
   const protocol = upstreamUrlObj.protocol === 'https:' ? https : http;
   const port = upstreamUrlObj.port || (upstreamUrlObj.protocol === 'https:' ? 443 : 80);
 
-  console.log(`[REQUEST] ${upstreamUrlObj.hostname}:${port}${upstreamUrlObj.pathname}`);
-
   // 转发请求
   const proxyReq = protocol.request(
     {
@@ -115,10 +116,8 @@ Const路由=新的地图([
       proxyRes.on('end', () => {
         let finalBody = responseBody;
 
-        // 尝试转换响应格式
         try {
           const jsonData = JSON.parse(responseBody);
-          
           if (jsonData.data && jsonData.data.choices) {
             console.log(`[FORMAT] 转换为 OpenAI 格式`);
             finalBody = JSON.stringify(jsonData.data);
@@ -172,7 +171,7 @@ Const路由=新的地图([
 
 // 启动服务器
 const server = http.createServer(proxyRequest);
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`✅ 中转服务器运行在端口 ${PORT}`);
   console.log(`📡 上游服务: ${DEFAULT_UPSTREAM_BASE_URL}`);
 });
